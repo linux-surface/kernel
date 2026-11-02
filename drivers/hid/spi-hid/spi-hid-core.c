@@ -22,7 +22,6 @@
 
 #include <linux/cache.h>
 #include <linux/completion.h>
-#include <linux/crc32.h>
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
@@ -123,13 +122,6 @@ struct spi_hid_draft_dev_descriptor {
  * requests. The FW becomes ready after sending the report descriptor.
  */
 #define SPI_HID_READY	0
-/*
- * refresh_in_progress is set to true while the refresh_device worker
- * thread is destroying and recreating the hidraw device. When this flag
- * is set to true, the ll_close and ll_open functions will not cause
- * power state changes.
- */
-#define SPI_HID_REFRESH_IN_PROGRESS	1
 /*
  * reset_pending indicates that the device is being reset. When this flag
  * is set to true, garbage interrupts triggered during reset will be
@@ -752,8 +744,7 @@ static int spi_hid_input_report_handler(struct spi_hid *shid,
 	guard(mutex)(&shid->io_lock);
 	trace_spi_hid_input_report_handler(shid);
 
-	if (!test_bit(SPI_HID_READY, &shid->flags) ||
-	    test_bit(SPI_HID_REFRESH_IN_PROGRESS, &shid->flags) || !shid->hid) {
+	if (!test_bit(SPI_HID_READY, &shid->flags) || !shid->hid) {
 		dev_err(dev, "HID not ready\n");
 		return 0;
 	}
@@ -873,43 +864,28 @@ static int spi_hid_create_device(struct spi_hid *shid)
 	return 0;
 }
 
+/*
+ * The device has been reset while a HID device exists, e.g. after resume,
+ * after error recovery, or due to a spontaneous firmware reset. Any state
+ * set up via the HID device, e.g. the input mode selected by userspace via
+ * a SET_FEATURE request, has been lost. Re-create the HID device, so that
+ * drivers and userspace re-initialize the device from scratch, similar to a
+ * reset-resume of a USB device without reset_resume() support.
+ */
 static void spi_hid_refresh_device(struct spi_hid *shid)
 {
 	struct device *dev = &shid->spi->dev;
-	u32 new_crc32 = 0;
-	int error = 0;
+	int error;
 
 	trace_spi_hid_refresh_device(shid);
 
-	error = spi_hid_report_descriptor_request(shid);
-	if (error < 0) {
-		dev_err(dev,
-			"%s: failed report descriptor request: %d\n",
-			__func__, error);
-		return;
-	}
-	new_crc32 = crc32_le(0, (unsigned char const *)shid->response->content,
-			     (size_t)error);
-
-	/* Same report descriptor, so no need to create a new hid device. */
-	if (new_crc32 == shid->report_descriptor_crc32) {
-		set_bit(SPI_HID_READY, &shid->flags);
-		return;
-	}
-
-	shid->report_descriptor_crc32 = new_crc32;
-
-	set_bit(SPI_HID_REFRESH_IN_PROGRESS, &shid->flags);
+	dev_info(dev, "device has been reset, re-creating HID device\n");
 
 	spi_hid_stop_hid(shid);
 
 	error = spi_hid_create_device(shid);
-	if (error) {
+	if (error)
 		dev_err(dev, "%s: Failed to create hid device: %d\n", __func__, error);
-		return;
-	}
-
-	clear_bit(SPI_HID_REFRESH_IN_PROGRESS, &shid->flags);
 }
 
 static void spi_hid_reset_work(struct work_struct *work)
@@ -1492,20 +1468,11 @@ static int spi_hid_ll_parse(struct hid_device *hid)
 		return len;
 	}
 
-	/*
-	 * FIXME: below call returning 0 doesn't mean that the report descriptor
-	 * is good. We might be caching a crc32 of a corrupted r. d. or who
-	 * knows what the FW sent. Need to have a feedback loop about r. d.
-	 * being ok and only then cache it.
-	 */
 	error = hid_parse_report(hid, (u8 *)shid->response->content, len);
 	if (error) {
 		dev_err(dev, "failed parsing report: %d\n", error);
 		return error;
 	}
-	shid->report_descriptor_crc32 = crc32_le(0,
-						 (unsigned char const *)shid->response->content,
-						 len);
 
 	return 0;
 }

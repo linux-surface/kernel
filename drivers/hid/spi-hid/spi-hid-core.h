@@ -91,7 +91,6 @@ struct spi_hid {
 	u8 read_approval_header[SPI_HID_READ_APPROVAL_LEN];
 	u8 read_approval_body[SPI_HID_READ_APPROVAL_LEN];
 
-	u32 report_descriptor_crc32;	/* HID report descriptor crc32 checksum. */
 
 	u32 regulator_error_count;
 	int regulator_last_error;
