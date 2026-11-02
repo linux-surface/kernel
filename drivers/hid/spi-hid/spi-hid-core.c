@@ -22,7 +22,6 @@
 
 #include <linux/cache.h>
 #include <linux/completion.h>
-#include <linux/crc32.h>
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
@@ -1081,35 +1080,22 @@ static int spi_hid_create_device(struct spi_hid *shid)
 	return 0;
 }
 
+/*
+ * The device has been reset while a HID device exists, e.g. after resume,
+ * after error recovery, or due to a spontaneous firmware reset. Any state
+ * set up via the HID device, e.g. the input mode selected by userspace via
+ * a SET_FEATURE request, has been lost. Re-create the HID device, so that
+ * drivers and userspace re-initialize the device from scratch, similar to a
+ * reset-resume of a USB device without reset_resume() support.
+ */
 static void spi_hid_refresh_device(struct spi_hid *shid)
 {
 	struct device *dev = &shid->spi->dev;
-	u32 new_crc32 = 0;
-	int error = 0;
+	int error;
 
 	trace_spi_hid_refresh_device(shid);
 
-	/* Keep shid->response stable until the CRC is computed. */
-	scoped_guard(mutex, &shid->output_lock) {
-		error = spi_hid_report_descriptor_request(shid);
-		if (error < 0) {
-			dev_err(dev,
-				"%s: failed report descriptor request: %d\n",
-				__func__, error);
-			return;
-		}
-		new_crc32 = crc32_le(0, (unsigned char const *)shid->response->content,
-				     (size_t)error);
-	}
-
-	/* Same report descriptor, so no need to create a new hid device. */
-	if (new_crc32 == shid->report_descriptor_crc32) {
-		shid->reset_attempts = 0;
-		set_bit(SPI_HID_READY, &shid->flags);
-		return;
-	}
-
-	shid->report_descriptor_crc32 = new_crc32;
+	dev_info(dev, "device has been reset, re-creating HID device\n");
 
 	set_bit(SPI_HID_REFRESH_IN_PROGRESS, &shid->flags);
 
@@ -1581,20 +1567,11 @@ static int spi_hid_ll_parse(struct hid_device *hid)
 		return len;
 	}
 
-	/*
-	 * FIXME: below call returning 0 doesn't mean that the report descriptor
-	 * is good. We might be caching a crc32 of a corrupted r. d. or who
-	 * knows what the FW sent. Need to have a feedback loop about r. d.
-	 * being ok and only then cache it.
-	 */
 	error = hid_parse_report(hid, (u8 *)shid->response->content, len);
 	if (error) {
 		dev_err(dev, "failed parsing report: %d\n", error);
 		return error;
 	}
-	shid->report_descriptor_crc32 = crc32_le(0,
-						 (unsigned char const *)shid->response->content,
-						 len);
 
 	/* Fully initialized: allow a fresh set of reset attempts. */
 	shid->reset_attempts = 0;

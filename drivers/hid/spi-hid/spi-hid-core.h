@@ -106,8 +106,6 @@ struct spi_hid {
 	/* Completed once the device descriptor is received after a reset. */
 	struct completion reset_done;
 
-	u32 report_descriptor_crc32;	/* HID report descriptor crc32 checksum. */
-
 	/* DMA-safe transfer buffers */
 	u8 read_approval_header[SPI_HID_READ_APPROVAL_LEN] ____cacheline_aligned;
 	u8 read_approval_body[SPI_HID_READ_APPROVAL_LEN];
