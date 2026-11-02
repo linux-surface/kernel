@@ -730,7 +730,7 @@ static void spi_hid_reset_response(struct spi_hid *shid)
 		dev_WARN_ONCE(dev, true,
 			      "Failed to send device descriptor request: %d\n", error);
 		set_bit(SPI_HID_ERROR, &shid->flags);
-		schedule_work(&shid->reset_work);
+		queue_work(system_freezable_wq, &shid->reset_work);
 	}
 }
 
@@ -805,7 +805,7 @@ static int spi_hid_report_descriptor_request(struct spi_hid *shid)
 		dev_err(dev,
 			"Expected report descriptor not received: %d\n", ret);
 		set_bit(SPI_HID_ERROR, &shid->flags);
-		schedule_work(&shid->reset_work);
+		queue_work(system_freezable_wq, &shid->reset_work);
 		return ret;
 	}
 
@@ -926,7 +926,7 @@ static void spi_hid_reset_work(struct work_struct *work)
 	if (resched && (shid->flags & (BIT(SPI_HID_RESET_RESPONSE) |
 				       BIT(SPI_HID_CREATE_DEVICE) |
 				       BIT(SPI_HID_ERROR)))) {
-		schedule_work(&shid->reset_work);
+		queue_work(system_freezable_wq, &shid->reset_work);
 	}
 }
 
@@ -1048,7 +1048,7 @@ static int spi_hid_process_input_report(struct spi_hid *shid,
 	case RESET_RESPONSE:
 		clear_bit(SPI_HID_RESET_PENDING, &shid->flags);
 		set_bit(SPI_HID_RESET_RESPONSE, &shid->flags);
-		schedule_work(&shid->reset_work);
+		queue_work(system_freezable_wq, &shid->reset_work);
 		break;
 	case DEVICE_DESCRIPTOR_RESPONSE:
 		/* Mark the completion done to avoid timeout */
@@ -1075,7 +1075,7 @@ static int spi_hid_process_input_report(struct spi_hid *shid,
 			    shid->desc.no_output_report_ack);
 
 		set_bit(SPI_HID_CREATE_DEVICE, &shid->flags);
-		schedule_work(&shid->reset_work);
+		queue_work(system_freezable_wq, &shid->reset_work);
 
 		break;
 	case OUTPUT_REPORT_RESPONSE:
@@ -1165,7 +1165,7 @@ static int spi_hid_get_request(struct spi_hid *shid, u8 content_id)
 			"Expected get request response not received! Error %d\n",
 			error);
 		set_bit(SPI_HID_ERROR, &shid->flags);
-		schedule_work(&shid->reset_work);
+		queue_work(system_freezable_wq, &shid->reset_work);
 		return error;
 	}
 
@@ -1310,7 +1310,7 @@ out:
 
 err:
 	set_bit(SPI_HID_ERROR, &shid->flags);
-	schedule_work(&shid->reset_work);
+	queue_work(system_freezable_wq, &shid->reset_work);
 	return IRQ_HANDLED;
 }
 
