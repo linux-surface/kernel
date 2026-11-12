@@ -27,6 +27,7 @@ properties:
   compatible:
     enum:
       - microsoft,g6-touch-digitizer
+      - microsoft,surface-pro-x-touch-digitizer
 
   reg:
     maxItems: 1
