@@ -40,6 +40,9 @@ struct spi_hid_device_descriptor {
 	u16 product_id;
 	u16 version_id;
 	u8 no_output_report_ack;
+	/* SPI_HID_PROTOCOL_V2 only: where requests are written */
+	u16 report_descriptor_register;
+	u16 output_register;
 };
 
 /* Driver context */
@@ -63,6 +66,7 @@ struct spi_hid {
 	bool	panel_follower_work_finished;
 
 	u16 response_length;
+	u8 response_content_id;
 	u16 bufsize;
 	/* Response type awaited by a sync request, 0 if none. Protected by io_lock. */
 	u8 expected_response;

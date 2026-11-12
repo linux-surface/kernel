@@ -68,6 +68,44 @@
 #define SPI_HID_READ_APPROVAL_LEN		5
 #define SPI_HID_OUTPUT_HEADER_LEN		8
 
+/*
+ * SPI_HID_PROTOCOL_V2 constants. The input body header is Content Length
+ * (which counts itself and the Content ID) and Content ID; the report type is
+ * in the input header. Output reports have a 6-byte header followed by a
+ * 4-byte body header: Content Type, Content Length (counting itself and the
+ * Content ID) and Content ID.
+ */
+#define SPI_HID_V2_INPUT_HEADER_VERSION		0x02
+#define SPI_HID_V2_OUTPUT_HEADER_VERSION	0x02
+#define SPI_HID_V2_SUPPORTED_VERSION		0x0100
+#define SPI_HID_V2_INPUT_BODY_HEADER_LEN	3
+#define SPI_HID_V2_OUTPUT_HEADER_LEN		6
+#define SPI_HID_V2_OUTPUT_BODY_HEADER_LEN	4
+#define SPI_HID_V2_CONTENT_LENGTH_OVERHEAD	3
+
+#define SPI_HID_V2_CONTENT_TYPE_COMMAND		0x00
+#define SPI_HID_V2_CONTENT_TYPE_SET_FEATURE	0x03
+#define SPI_HID_V2_CONTENT_TYPE_GET_FEATURE	0x04
+#define SPI_HID_V2_CONTENT_TYPE_OUTPUT_REPORT	0x05
+
+/* SPI_HID_PROTOCOL_V2 device descriptor */
+struct spi_hid_v2_dev_descriptor {
+	__le16 dev_desc_len;
+	__le16 bcd_ver;
+	__le16 rep_desc_len;
+	__le16 rep_desc_reg;
+	__le16 input_reg;
+	__le16 max_input_len;
+	__le16 output_reg;
+	__le16 max_output_len;
+	__le16 command_reg;
+	__le16 vendor_id;
+	__le16 product_id;
+	__le16 version_id;
+	__le16 flags;
+	__le16 reserved;
+} __packed;
+
 /* flags */
 /*
  * ready flag indicates that the FW is ready to accept commands and
@@ -155,9 +193,34 @@ static void spi_hid_parse_dev_desc(const struct hidspi_dev_descriptor *raw,
 	desc->no_output_report_ack = le16_to_cpu(raw->flags) & BIT(0);
 }
 
-static void spi_hid_populate_input_header(const u8 *buf,
+static bool spi_hid_is_v2(const struct spi_hid *shid)
+{
+	return shid->conf->protocol == SPI_HID_PROTOCOL_V2;
+}
+
+static size_t spi_hid_input_body_header_len(const struct spi_hid *shid)
+{
+	return spi_hid_is_v2(shid) ? SPI_HID_V2_INPUT_BODY_HEADER_LEN :
+				     HIDSPI_INPUT_BODY_HEADER_SIZE;
+}
+
+static void spi_hid_populate_input_header(const struct spi_hid *shid,
+					  const u8 *buf,
 					  struct spi_hid_input_header *header)
 {
+	if (spi_hid_is_v2(shid)) {
+		/*
+		 * Byte 0 holds the version and the report type, byte 1 a
+		 * fragment ID and the low bits of the length. Fragmented
+		 * reports are not supported: treat each report as complete.
+		 */
+		header->version            = buf[0] & 0xf;
+		header->report_length      = ((buf[1] >> 4) | (buf[2] << 4)) * 4;
+		header->last_fragment_flag = 1;
+		header->sync_const         = buf[3];
+		return;
+	}
+
 	header->version            = buf[0] & 0xf;
 	header->report_length      = (get_unaligned_le16(&buf[1]) & 0x3fff) * 4;
 	header->last_fragment_flag = (buf[2] & 0x40) >> 6;
@@ -172,17 +235,127 @@ static void spi_hid_populate_input_body(const u8 *buf,
 	body->content_id = buf[3];
 }
 
-static void spi_hid_input_report_prepare(struct spi_hid_input_buf *buf,
+/* Map a SPI_HID_PROTOCOL_V2 input report type to enum input_report_type. */
+static u8 spi_hid_v2_report_type(u8 type)
+{
+	switch (type) {
+	case DATA:
+	case RESET_RESPONSE:
+	case COMMAND_RESPONSE:
+	case GET_FEATURE_RESPONSE:
+	case DEVICE_DESCRIPTOR_RESPONSE:
+	case REPORT_DESCRIPTOR_RESPONSE:
+		/* Same values as in HID over SPI 1.0 */
+		return type;
+	default:
+		return INVALID_INPUT_REPORT_TYPE;
+	}
+}
+
+static void spi_hid_v2_populate_input_body(const struct spi_hid_input_buf *buf,
+					   struct spi_hid_input_report *body)
+{
+	u16 len = get_unaligned_le16(&buf->body[0]);
+
+	body->report_type = spi_hid_v2_report_type(buf->header[0] >> 4);
+	/* A length too small to count itself fails the body length check. */
+	body->content_length = len >= SPI_HID_V2_CONTENT_LENGTH_OVERHEAD ?
+			       len - SPI_HID_V2_CONTENT_LENGTH_OVERHEAD : U16_MAX;
+	body->content_id = buf->body[2];
+}
+
+static void spi_hid_input_report_prepare(const struct spi_hid *shid,
+					 struct spi_hid_input_buf *buf,
 					 struct spi_hid_input_report *report)
 {
+	if (spi_hid_is_v2(shid)) {
+		spi_hid_v2_populate_input_body(buf, report);
+		report->content = &buf->body[SPI_HID_V2_INPUT_BODY_HEADER_LEN];
+		return;
+	}
+
 	spi_hid_populate_input_body(buf->body, report);
 	report->content = buf->content;
 }
 
-static void spi_hid_populate_output_header(u8 *buf,
-					   const struct spi_hid_conf *conf,
-					   const struct spi_hid_output_report *report)
+/* Length of the output report header, i.e. the offset of the content. */
+static size_t spi_hid_output_header_len(const struct spi_hid *shid)
 {
+	return spi_hid_is_v2(shid) ? SPI_HID_V2_OUTPUT_HEADER_LEN +
+				     SPI_HID_V2_OUTPUT_BODY_HEADER_LEN :
+				     SPI_HID_OUTPUT_HEADER_LEN;
+}
+
+/* Length of an output report on the bus, including padding. */
+static size_t spi_hid_output_len(const struct spi_hid *shid,
+				 size_t content_length)
+{
+	/* SPI_HID_PROTOCOL_V2 pads what follows the 6-byte header. */
+	if (spi_hid_is_v2(shid))
+		return SPI_HID_V2_OUTPUT_HEADER_LEN +
+		       round_up(SPI_HID_V2_OUTPUT_BODY_HEADER_LEN +
+				content_length, 4);
+
+	return round_up(SPI_HID_OUTPUT_HEADER_LEN + content_length, 4);
+}
+
+/*
+ * SPI_HID_PROTOCOL_V2 has no fixed output report address: the device
+ * descriptor is requested from the configured address, and other requests go
+ * to the registers from the device descriptor.
+ */
+static u32 spi_hid_v2_output_register(const struct spi_hid *shid,
+				      u8 report_type)
+{
+	switch (report_type) {
+	case DEVICE_DESCRIPTOR:
+		return shid->conf->output_report_address;
+	case REPORT_DESCRIPTOR:
+		return shid->desc.report_descriptor_register;
+	default:
+		return shid->desc.output_register;
+	}
+}
+
+static u8 spi_hid_v2_content_type(u8 report_type)
+{
+	switch (report_type) {
+	case SET_FEATURE:
+		return SPI_HID_V2_CONTENT_TYPE_SET_FEATURE;
+	case GET_FEATURE:
+		return SPI_HID_V2_CONTENT_TYPE_GET_FEATURE;
+	case OUTPUT_REPORT:
+		return SPI_HID_V2_CONTENT_TYPE_OUTPUT_REPORT;
+	default:
+		/* Descriptor requests */
+		return SPI_HID_V2_CONTENT_TYPE_COMMAND;
+	}
+}
+
+static void spi_hid_populate_output_header(u8 *buf,
+					   const struct spi_hid *shid,
+					   const struct spi_hid_output_report *report,
+					   size_t length)
+{
+	const struct spi_hid_conf *conf = shid->conf;
+	size_t body_len;
+
+	if (spi_hid_is_v2(shid)) {
+		/* The header carries the padded length of what follows it. */
+		body_len = length - SPI_HID_V2_OUTPUT_HEADER_LEN;
+
+		buf[0] = conf->write_opcode;
+		put_unaligned_be24(spi_hid_v2_output_register(shid, report->report_type),
+				   &buf[1]);
+		buf[4] = SPI_HID_V2_OUTPUT_HEADER_VERSION | (body_len & 0xf) << 4;
+		buf[5] = body_len >> 4;
+		buf[6] = spi_hid_v2_content_type(report->report_type);
+		put_unaligned_le16(report->content_length +
+				   SPI_HID_V2_CONTENT_LENGTH_OVERHEAD, &buf[7]);
+		buf[9] = report->content_id;
+		return;
+	}
+
 	buf[0] = conf->write_opcode;
 	put_unaligned_be24(conf->output_report_address, &buf[1]);
 	buf[4] = report->report_type;
@@ -465,9 +638,17 @@ static void spi_hid_error_handler(struct spi_hid *shid)
 	enable_irq(shid->spi->irq);
 }
 
-/* Map an output report type to the response type the device sends back. */
-static u8 spi_hid_response_type(u8 report_type)
+/*
+ * Map an output report type to the response type the device sends back, or 0
+ * if the device does not answer it.
+ */
+static u8 spi_hid_response_type(const struct spi_hid *shid, u8 report_type)
 {
+	/* SPI_HID_PROTOCOL_V2 does not acknowledge SET_FEATURE or output reports. */
+	if (spi_hid_is_v2(shid) &&
+	    (report_type == SET_FEATURE || report_type == OUTPUT_REPORT))
+		return 0;
+
 	switch (report_type) {
 	case DEVICE_DESCRIPTOR:
 		return DEVICE_DESCRIPTOR_RESPONSE;
@@ -494,6 +675,8 @@ static int __spi_hid_send_output_report(struct spi_hid *shid,
 {
 	struct spi_hid_output_buf *buf = shid->output;
 	struct device *dev = &shid->spi->dev;
+	size_t header_length = spi_hid_output_header_len(shid);
+	u8 *content = (u8 *)buf + header_length;
 	u16 report_length;
 	u16 padded_length;
 	u8 padding;
@@ -515,15 +698,16 @@ static int __spi_hid_send_output_report(struct spi_hid *shid,
 	}
 
 	guard(mutex)(&shid->io_lock);
-	spi_hid_populate_output_header(buf->header, shid->conf, report);
+	report_length = header_length + report->content_length;
+	padded_length = spi_hid_output_len(shid, report->content_length);
+	padding = padded_length - report_length;
+
+	spi_hid_populate_output_header((u8 *)buf, shid, report, padded_length);
 
 	if (report->content_length)
-		memcpy(&buf->content, report->content, report->content_length);
+		memcpy(content, report->content, report->content_length);
 
-	report_length = sizeof(buf->header) + report->content_length;
-	padded_length = round_up(report_length, 4);
-	padding = padded_length - report_length;
-	memset(&buf->content[report->content_length], 0, padding);
+	memset(&content[report->content_length], 0, padding);
 
 	if (expected_response) {
 		reinit_completion(&shid->output_done);
@@ -551,11 +735,11 @@ static int __spi_hid_sync_request(struct spi_hid *shid,
 				  struct spi_hid_output_report *report)
 {
 	struct device *dev = &shid->spi->dev;
+	u8 response_type = spi_hid_response_type(shid, report->report_type);
 	int error;
 
-	error = __spi_hid_send_output_report(shid, report,
-					     spi_hid_response_type(report->report_type));
-	if (error)
+	error = __spi_hid_send_output_report(shid, report, response_type);
+	if (error || !response_type)
 		return error;
 
 	if (wait_for_completion_timeout(&shid->output_done,
@@ -636,7 +820,7 @@ static int spi_hid_input_report_handler(struct spi_hid *shid,
 		}
 
 		hid = shid->hid;
-		spi_hid_input_report_prepare(buf, &r);
+		spi_hid_input_report_prepare(shid, buf, &r);
 	}
 
 	/*
@@ -658,15 +842,56 @@ static int spi_hid_input_report_handler(struct spi_hid *shid,
 	return error;
 }
 
-/*
- * Validate a device descriptor response and, if valid, publish it to
- * shid->desc and request device creation.
- */
-static int spi_hid_dev_desc_response(struct spi_hid *shid,
-				     struct spi_hid_input_report *body)
+/* Validate a SPI_HID_PROTOCOL_V2 device descriptor and parse it to shid->desc. */
+static int spi_hid_v2_parse_dev_desc(struct spi_hid *shid,
+				     const struct spi_hid_input_report *body)
 {
-	struct hidspi_dev_descriptor *raw =
-		(struct hidspi_dev_descriptor *)shid->input->content;
+	const struct spi_hid_v2_dev_descriptor *raw =
+		(const struct spi_hid_v2_dev_descriptor *)body->content;
+	struct spi_hid_device_descriptor *desc = &shid->desc;
+	struct device *dev = &shid->spi->dev;
+	u16 rep_desc_len;
+
+	if (body->content_length < sizeof(*raw)) {
+		dev_err(dev, "Invalid content length %d, expected at least %zu\n",
+			body->content_length, sizeof(*raw));
+		return -EPROTO;
+	}
+
+	if (le16_to_cpu(raw->bcd_ver) != SPI_HID_V2_SUPPORTED_VERSION) {
+		dev_err(dev, "Unsupported device descriptor version %4x\n",
+			le16_to_cpu(raw->bcd_ver));
+		return -EPROTONOSUPPORT;
+	}
+
+	rep_desc_len = le16_to_cpu(raw->rep_desc_len);
+	if (!rep_desc_len || rep_desc_len > HID_MAX_DESCRIPTOR_SIZE) {
+		dev_err(dev, "Invalid wReportDescLength %d, max %d\n",
+			rep_desc_len, HID_MAX_DESCRIPTOR_SIZE);
+		return -EPROTO;
+	}
+
+	desc->hid_version = le16_to_cpu(raw->bcd_ver);
+	desc->report_descriptor_length = rep_desc_len;
+	desc->report_descriptor_register = le16_to_cpu(raw->rep_desc_reg);
+	desc->max_input_length = le16_to_cpu(raw->max_input_len);
+	desc->output_register = le16_to_cpu(raw->output_reg);
+	desc->max_output_length = le16_to_cpu(raw->max_output_len);
+	desc->max_fragment_length = 0;
+	desc->vendor_id = le16_to_cpu(raw->vendor_id);
+	desc->product_id = le16_to_cpu(raw->product_id);
+	desc->version_id = le16_to_cpu(raw->version_id);
+	desc->no_output_report_ack = 1;
+
+	return 0;
+}
+
+/* Validate a HID over SPI 1.0 device descriptor and parse it to shid->desc. */
+static int spi_hid_v3_parse_dev_desc(struct spi_hid *shid,
+				     const struct spi_hid_input_report *body)
+{
+	const struct hidspi_dev_descriptor *raw =
+		(const struct hidspi_dev_descriptor *)body->content;
 	struct device *dev = &shid->spi->dev;
 
 	/* Validate device descriptor length before parsing */
@@ -698,6 +923,25 @@ static int spi_hid_dev_desc_response(struct spi_hid *shid,
 	}
 
 	spi_hid_parse_dev_desc(raw, &shid->desc);
+
+	return 0;
+}
+
+/*
+ * Validate a device descriptor response and, if valid, publish it to
+ * shid->desc and request device creation.
+ */
+static int spi_hid_dev_desc_response(struct spi_hid *shid,
+				     struct spi_hid_input_report *body)
+{
+	int error;
+
+	if (spi_hid_is_v2(shid))
+		error = spi_hid_v2_parse_dev_desc(shid, body);
+	else
+		error = spi_hid_v3_parse_dev_desc(shid, body);
+	if (error)
+		return error;
 
 	set_bit(SPI_HID_CREATE_DEVICE, &shid->flags);
 	schedule_work(&shid->reset_work);
@@ -731,11 +975,10 @@ static int spi_hid_response_handler(struct spi_hid *shid,
 	trace_spi_hid_response_handler(shid);
 
 	shid->response_length = body->content_length;
+	shid->response_content_id = body->content_id;
 	if (body->report_type == REPORT_DESCRIPTOR_RESPONSE ||
 	    body->report_type == GET_FEATURE_RESPONSE) {
-		memcpy(shid->response->body, shid->input->body,
-		       sizeof(shid->input->body));
-		memcpy(shid->response->content, shid->input->content,
+		memcpy(shid->response->content, body->content,
 		       body->content_length);
 	} else if (body->report_type == DEVICE_DESCRIPTOR_RESPONSE) {
 		/*
@@ -934,16 +1177,17 @@ static int spi_hid_process_input_report(struct spi_hid *shid,
 	struct spi_hid_input_header header;
 	struct spi_hid_input_report body;
 	struct device *dev = &shid->spi->dev;
+	size_t body_length;
 
 	trace_spi_hid_process_input_report(shid);
 
-	spi_hid_populate_input_header(buf->header, &header);
-	spi_hid_input_report_prepare(buf, &body);
+	spi_hid_populate_input_header(shid, buf->header, &header);
+	spi_hid_input_report_prepare(shid, buf, &body);
 
-	if (HIDSPI_INPUT_BODY_SIZE(body.content_length) > header.report_length) {
+	body_length = spi_hid_input_body_header_len(shid) + body.content_length;
+	if (body_length > header.report_length) {
 		dev_err(dev, "Bad body length %zu > %u\n",
-			HIDSPI_INPUT_BODY_SIZE(body.content_length),
-			header.report_length);
+			body_length, header.report_length);
 		return -EPROTO;
 	}
 
@@ -996,8 +1240,10 @@ static int spi_hid_bus_validate_header(struct spi_hid *shid,
 	u32 max_body = round_up(sizeof(shid->input->header) +
 				sizeof(shid->input->body) + shid->bufsize, 4) -
 		       sizeof(shid->input->header);
+	u8 version = spi_hid_is_v2(shid) ? SPI_HID_V2_INPUT_HEADER_VERSION :
+					   SPI_HID_INPUT_HEADER_VERSION;
 
-	if (header->version != SPI_HID_INPUT_HEADER_VERSION) {
+	if (header->version != version) {
 		dev_err(dev, "Unknown input report version (v 0x%x)\n",
 			header->version);
 		return -EINVAL;
@@ -1014,9 +1260,10 @@ static int spi_hid_bus_validate_header(struct spi_hid *shid,
 	}
 
 	/* The body must at least hold the body header. */
-	if (header->report_length < sizeof(shid->input->body)) {
+	if (header->report_length < spi_hid_input_body_header_len(shid)) {
 		dev_err(dev, "Input report too small: %u < %zu\n",
-			header->report_length, sizeof(shid->input->body));
+			header->report_length,
+			spi_hid_input_body_header_len(shid));
 		return -EMSGSIZE;
 	}
 
@@ -1070,8 +1317,8 @@ static int spi_hid_get_request(struct spi_hid *shid, u8 content_id,
 		return error;
 	}
 
-	/* Content Length counts only the payload, not the Content ID. */
-	content_len = get_unaligned_le16(&shid->response->body[1]);
+	/* The response length counts only the payload, not the Content ID. */
+	content_len = shid->response_length;
 	if (content_len > shid->bufsize) {
 		dev_err(dev, "Get report response too big: %u > %u\n",
 			content_len, shid->bufsize);
@@ -1080,7 +1327,7 @@ static int spi_hid_get_request(struct spi_hid *shid, u8 content_id,
 
 	/* buf[0] holds the report ID, the payload follows. */
 	ret = min_t(size_t, len - 1, content_len);
-	buf[0] = shid->response->body[3];
+	buf[0] = shid->response_content_id;
 	memcpy(&buf[1], shid->response->content, ret);
 
 	return ret + 1;
@@ -1144,7 +1391,7 @@ static irqreturn_t spi_hid_dev_irq(int irq, void *_shid)
 			return spi_hid_irq_error(shid);
 		}
 
-		spi_hid_populate_input_header(shid->input->header, &header);
+		spi_hid_populate_input_header(shid, shid->input->header, &header);
 
 		error = spi_hid_bus_validate_header(shid, &header);
 		if (error) {
@@ -1192,7 +1439,7 @@ static int spi_hid_alloc_buffers(struct spi_hid *shid, size_t report_size)
 	struct device *dev = &shid->spi->dev;
 	int inbufsize = round_up(sizeof(shid->input->header) +
 				 sizeof(shid->input->body) + report_size, 4);
-	int outbufsize = round_up(sizeof(shid->output->header) + report_size, 4);
+	int outbufsize = spi_hid_output_len(shid, report_size);
 	void *tmp;
 
 	tmp = devm_krealloc(dev, shid->output, outbufsize, GFP_KERNEL | __GFP_ZERO);
