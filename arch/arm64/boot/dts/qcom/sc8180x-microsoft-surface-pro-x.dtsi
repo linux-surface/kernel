@@ -408,6 +408,26 @@
 	status = "okay";
 };
 
+&mdss_dp0 {
+	status = "okay";
+};
+
+&mdss_dp0_out {
+	data-lanes = <0 1>;
+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+	remote-endpoint = <&usb_prim_qmpphy_dp_in>;
+};
+
+&mdss_dp1 {
+	status = "okay";
+};
+
+&mdss_dp1_out {
+	data-lanes = <0 1>;
+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+	remote-endpoint = <&usb_sec_qmpphy_dp_in>;
+};
+
 &mdss_edp {
 	pinctrl-0 = <&edp_hpd_active>;
 	pinctrl-names = "default";
@@ -775,6 +795,67 @@
 
 		pinctrl-0 = <&ssam_int_default>;
 		pinctrl-names = "default";
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* Lower port */
+		connector@0 {
+			compatible = "usb-c-connector";
+			reg = <0>;
+			power-role = "sink";
+			data-role = "host";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					sam_usc0_hs_in: endpoint {
+						remote-endpoint = <&usb_prim_dwc3_hs>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+
+					sam_usc0_ss_in: endpoint {
+						remote-endpoint = <&usb_prim_qmpphy_out>;
+					};
+				};
+			};
+		};
+
+		/* Upper port */
+		connector@1 {
+			compatible = "usb-c-connector";
+			reg = <1>;
+			power-role = "sink";
+			data-role = "host";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					sam_usc1_hs_in: endpoint {
+						remote-endpoint = <&usb_sec_dwc3_hs>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+
+					sam_usc1_ss_in: endpoint {
+						remote-endpoint = <&usb_sec_qmpphy_out>;
+					};
+				};
+			};
+		};
 	};
 };
 
@@ -824,6 +905,10 @@
 	dr_mode = "host";
 };
 
+&usb_prim_dwc3_hs {
+	remote-endpoint = <&sam_usc0_hs_in>;
+};
+
 &usb_prim_hsphy {
 	vdda-pll-supply = <&vreg_l9e_0p88>;
 	vdda18-supply = <&vreg_l12a_1p8>;
@@ -841,12 +926,24 @@
 	status = "okay";
 };
 
+&usb_prim_qmpphy_dp_in {
+	remote-endpoint = <&mdss_dp0_out>;
+};
+
+&usb_prim_qmpphy_out {
+	remote-endpoint = <&sam_usc0_ss_in>;
+};
+
 &usb_sec {
 	status = "okay";
 };
 
 &usb_sec_dwc3 {
 	dr_mode = "host";
+};
+
+&usb_sec_dwc3_hs {
+	remote-endpoint = <&sam_usc1_hs_in>;
 };
 
 &usb_sec_hsphy {
@@ -864,6 +961,14 @@
 	orientation-switch;
 
 	status = "okay";
+};
+
+&usb_sec_qmpphy_dp_in {
+	remote-endpoint = <&mdss_dp1_out>;
+};
+
+&usb_sec_qmpphy_out {
+	remote-endpoint = <&sam_usc1_ss_in>;
 };
 
 &wifi {
