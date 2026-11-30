@@ -120,6 +120,18 @@ static const struct software_node ssam_node_tmp_sensors = {
 	.parent = &ssam_node_root,
 };
 
+/* Thermal sensors with sensor 9 temperature offset support. */
+static const struct property_entry ssam_node_tmp_sensors_has_offset[] = {
+	PROPERTY_ENTRY_BOOL("has_offset"),
+	{ }
+};
+
+static const struct software_node ssam_node_tmp_sensors_with_offset = {
+	.name = "ssam:01:03:01:00:02",
+	.parent = &ssam_node_root,
+	.properties = ssam_node_tmp_sensors_has_offset,
+};
+
 /* Thermal sensors of the Surface Book 3 base (KIP). */
 static const struct software_node ssam_node_tmp_sensors_sb3base = {
 	.name = "ssam:01:03:02:00:02",
@@ -393,8 +405,19 @@ static const struct software_node *ssam_node_group_sls2[] = {
 	NULL,
 };
 
-/* Devices for Surface Laptop Go. */
+/* Devices for Surface Laptop Go 1. */
 static const struct software_node *ssam_node_group_slg1[] = {
+	&ssam_node_root,
+	&ssam_node_bat_ac_dptf,
+	&ssam_node_bat_main_dptf,
+	&ssam_node_tmp_perf_profile,
+	&ssam_node_tmp_sensors_with_offset,
+	&ssam_node_fan_speed,
+	NULL,
+};
+
+/* Devices for Surface Laptop Go 2 and 3. */
+static const struct software_node *ssam_node_group_slg2[] = {
 	&ssam_node_root,
 	&ssam_node_bat_ac_dptf,
 	&ssam_node_bat_main_dptf,
@@ -586,10 +609,10 @@ static const struct acpi_device_id ssam_platform_hub_acpi_match[] = {
 	{ "MSHW0118", (unsigned long)ssam_node_group_slg1 },
 
 	/* Surface Laptop Go 2 */
-	{ "MSHW0290", (unsigned long)ssam_node_group_slg1 },
+	{ "MSHW0290", (unsigned long)ssam_node_group_slg2 },
 
 	/* Surface Laptop Go 3 */
-	{ "MSHW0440", (unsigned long)ssam_node_group_slg1 },
+	{ "MSHW0440", (unsigned long)ssam_node_group_slg2 },
 
 	/* Surface Laptop Studio 1 */
 	{ "MSHW0123", (unsigned long)ssam_node_group_sls1 },
