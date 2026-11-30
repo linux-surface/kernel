@@ -1051,8 +1051,14 @@ probe_error_power_off:
 	return ret;
 }
 
-static DEFINE_RUNTIME_DEV_PM_OPS(ov9734_pm_ops, ov9734_power_off,
-				 ov9734_power_on, NULL);
+/*
+ * Runtime PM callbacks only: ipu3-cio2 stops and restarts the sensor across
+ * system sleep through .s_stream(), so system sleep callbacks here would race
+ * with it.
+ */
+static const struct dev_pm_ops ov9734_pm_ops = {
+	RUNTIME_PM_OPS(ov9734_power_off, ov9734_power_on, NULL)
+};
 
 static const struct acpi_device_id ov9734_acpi_ids[] = {
 	{ "OVTI9734", },
