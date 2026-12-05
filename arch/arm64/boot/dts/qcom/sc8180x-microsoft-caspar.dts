@@ -39,3 +39,9 @@
 
 	status = "okay";
 };
+
+&venus {
+	firmware-name = "qcom/sc8180x/microsoft/caspar/qcvss8180.mbn";
+
+	status = "okay";
+};
