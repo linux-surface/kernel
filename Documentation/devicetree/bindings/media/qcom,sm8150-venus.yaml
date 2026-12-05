@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/qcom,sm8150-venus.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Qualcomm SM8150/SC8180X Venus video encode and decode accelerators
+
+maintainers:
+  - Val Packett <val@packett.cool>
+
+description: |
+  The Iris v1 (VPU5) IP is a video encode and decode accelerator present on
+  Qualcomm platforms.
+
+  The IP contains a video codec island, MVS0, and a separate CVP island, MVS1,
+  which is not a second video codec core. Only MVS0 is used for video encode
+  and decode, so a single codec core is described.
+
+allOf:
+  - $ref: qcom,venus-common.yaml#
+
+properties:
+  compatible:
+    oneOf:
+      - const: qcom,sm8150-venus
+      - items:
+          - const: qcom,sc8180x-venus
+          - const: qcom,sm8150-venus
+
+  power-domains:
+    minItems: 4
+    maxItems: 4
+
+  power-domain-names:
+    items:
+      - const: venus
+      - const: vcodec0
+      - const: cvp
+      - const: mmcx
+
+  clocks:
+    maxItems: 7
+
+  clock-names:
+    items:
+      - const: iface
+      - const: vcodec0_bus
+      - const: cvp_bus
+      - const: core
+      - const: vcodec0_core
+      - const: cvp_core
+      - const: bus
+
+  iommus:
+    maxItems: 3
+
+  interconnects:
+    maxItems: 2
+
+  interconnect-names:
+    items:
+      - const: cpu-cfg
+      - const: video-mem
+
+  operating-points-v2: true
+  opp-table:
+    type: object
+
+  resets:
+    maxItems: 4
+
+  reset-names:
+    items:
+      - const: bus
+      - const: core
+      - const: vcodec0
+      - const: cvp
+
+required:
+  - compatible
+  - power-domain-names
+  - iommus
+  - resets
+  - reset-names
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    #include <dt-bindings/clock/qcom,gcc-sc8180x.h>
+    #include <dt-bindings/clock/qcom,videocc-sm8150.h>
+    #include <dt-bindings/interconnect/qcom,sc8180x.h>
+    #include <dt-bindings/interconnect/qcom,icc.h>
+    #include <dt-bindings/power/qcom,rpmhpd.h>
+
+    video-codec@aa00000 {
+        compatible = "qcom,sc8180x-venus", "qcom,sm8150-venus";
+        reg = <0x0aa00000 0x100000>;
+        interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
+        power-domains = <&videocc VENUS_GDSC>,
+                        <&videocc VCODEC0_GDSC>,
+                        <&videocc VCODEC1_GDSC>,
+                        <&rpmhpd SC8180X_MMCX>;
+        power-domain-names = "venus", "vcodec0", "cvp", "mmcx";
+        clocks = <&gcc GCC_VIDEO_AXIC_CLK>,
+                 <&gcc GCC_VIDEO_AXI0_CLK>,
+                 <&gcc GCC_VIDEO_AXI1_CLK>,
+                 <&videocc VIDEO_CC_MVSC_CORE_CLK>,
+                 <&videocc VIDEO_CC_MVS0_CORE_CLK>,
+                 <&videocc VIDEO_CC_MVS1_CORE_CLK>,
+                 <&videocc VIDEO_CC_IRIS_AHB_CLK>;
+        clock-names = "iface", "vcodec0_bus", "cvp_bus", "core",
+                      "vcodec0_core", "cvp_core", "bus";
+        interconnects = <&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ACTIVE_ONLY
+                         &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
+                        <&mmss_noc MASTER_VIDEO_P0 QCOM_ICC_TAG_ALWAYS
+                         &mc_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>;
+        interconnect-names = "cpu-cfg", "video-mem";
+        iommus = <&apps_smmu 0x2300 0>,
+                 <&apps_smmu 0x2320 0>,
+                 <&apps_smmu 0x2340 0>;
+        memory-region = <&venus_mem>;
+        resets = <&gcc GCC_VIDEO_AXIC_CLK_BCR>,
+                 <&videocc VIDEO_CC_MVSC_CORE_CLK_BCR>,
+                 <&gcc GCC_VIDEO_AXI0_CLK_BCR>,
+                 <&gcc GCC_VIDEO_AXI1_CLK_BCR>;
+        reset-names = "bus", "core", "vcodec0", "cvp";
+
+        opp-table {
+            compatible = "operating-points-v2";
+
+            opp-200000000 {
+                opp-hz = /bits/ 64 <200000000>;
+                required-opps = <&rpmhpd_opp_low_svs>;
+            };
+        };
+    };
+...
