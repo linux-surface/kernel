@@ -48,7 +48,11 @@ SSAM_DEFINE_SYNC_REQUEST_CL_R(ssam_bat_get_artg, __le32, {
 	.command_id      = 0x0f,
 });
 
-/* ARTG value while no rating is known (e.g. no adapter connected). */
+/*
+ * ARTG value the EC returns when it has no value to give (seen for a battery
+ * instance that does not exist). Without an adapter the Surface Book 3
+ * reports 0.
+ */
 #define SPWR_AC_ARTG_UNKNOWN		0x80000000
 
 /* -- Device structures. ---------------------------------------------------- */
