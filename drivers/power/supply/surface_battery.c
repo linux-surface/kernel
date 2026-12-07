@@ -840,17 +840,19 @@ static struct attribute *spwr_dptf_attrs[] = {
 	NULL,
 };
 
-static umode_t spwr_dptf_is_visible(struct kobject *kobj, struct attribute *attr, int n)
+static bool spwr_dptf_group_visible(struct kobject *kobj)
 {
 	struct spwr_battery_device *bat = power_supply_get_drvdata(dev_to_psy(kobj_to_dev(kobj)));
 
-	return bat->has_dptf ? attr->mode : 0;
+	return bat->has_dptf;
 }
+
+DEFINE_SIMPLE_SYSFS_GROUP_VISIBLE(spwr_dptf);
 
 static const struct attribute_group spwr_dptf_group = {
 	.name = "dptf",
 	.attrs = spwr_dptf_attrs,
-	.is_visible = spwr_dptf_is_visible,
+	.is_visible = SYSFS_GROUP_VISIBLE(spwr_dptf),
 };
 
 static const struct attribute_group *spwr_battery_groups[] = {
