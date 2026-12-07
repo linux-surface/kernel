@@ -456,8 +456,8 @@ static const struct software_node *ssam_node_group_sp12[] = {
 	NULL,
 };
 
-/* Devices for Surface Pro 9, 10 and 11 (Intel/x86), with DPTF. */
-static const struct software_node *ssam_node_group_sp9_dptf[] = {
+/* Devices for Surface Pro 9, 10 and 11 (Intel/x86) */
+static const struct software_node *ssam_node_group_sp9[] = {
 	&ssam_node_root,
 	&ssam_node_hub_kip,
 	&ssam_node_bat_ac_dptf,
@@ -539,13 +539,13 @@ static const struct acpi_device_id ssam_platform_hub_acpi_match[] = {
 	{ "MSHW0263", (unsigned long)ssam_node_group_sp8 },
 
 	/* Surface Pro 9 */
-	{ "MSHW0343", (unsigned long)ssam_node_group_sp9_dptf },
+	{ "MSHW0343", (unsigned long)ssam_node_group_sp9 },
 
 	/* Surface Pro 10 */
-	{ "MSHW0510", (unsigned long)ssam_node_group_sp9_dptf },
+	{ "MSHW0510", (unsigned long)ssam_node_group_sp9 },
 
 	/* Surface Pro 11 */
-	{ "MSHW0583", (unsigned long)ssam_node_group_sp9_dptf },
+	{ "MSHW0583", (unsigned long)ssam_node_group_sp9 },
 
 	/* Surface Pro 12 (Intel) */
 	{ "MSHW0743", (unsigned long)ssam_node_group_sp12 },
