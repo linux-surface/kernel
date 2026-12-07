@@ -16,7 +16,7 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/max_platform_power_mw
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		Maximum peak power the battery can deliver, in mW (DPTF PMAX).
@@ -31,7 +31,7 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/max_steady_state_power_mw
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		Maximum sustained power the battery can deliver, in mW (DPTF PBSS).
@@ -46,7 +46,7 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/high_freq_impedance_mohm
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		High-frequency impedance of the battery, in mOhm (DPTF RBHF).
@@ -61,7 +61,7 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/no_load_voltage_mv
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		No-load voltage of the battery, in mV (DPTF VBNL).
@@ -76,7 +76,7 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/available_input_power_mw
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		Power available to the platform from the connected power sources,
@@ -92,7 +92,7 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/rest_of_platform_power_mw
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		Power of the rest of the platform, in mW (DPTF PROP), as reported
@@ -108,13 +108,14 @@ Description:
 
 What:		/sys/class/power_supply/<supply_name>/dptf/adapter_rating_mw
 Date:		November 2026
-KernelVersion:	7.4
+KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		Power rating of the connected adapter, in mW (DPTF ARTG), as
-		reported by the embedded controller. Reading it fails with
-		ENODATA while no rating is known. The attribute is only present
-		on devices whose embedded controller is known to provide the
-		value.
+		reported by the embedded controller. It reads 0 while no adapter
+		is connected (seen on the Surface Book 3). Reading it fails with
+		ENODATA if the embedded controller has no value to give. The
+		attribute is only present on devices whose embedded controller
+		is known to provide the value.
 
 		Access: Read
