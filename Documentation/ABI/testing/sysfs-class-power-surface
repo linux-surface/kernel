@@ -79,8 +79,10 @@ Date:		November 2026
 KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
-		Power available to the platform from the connected power sources,
-		in mW, as reported by the embedded controller.
+		Power available from the connected power sources, in mW, as
+		reported by the embedded controller with this battery's data.
+		On a device with two batteries each one has its own value; on
+		the Surface Book 3 the two values differ.
 
 		The embedded controller provides this value for platform power
 		management (DPTF) and updates it when the power source changes
@@ -96,7 +98,9 @@ KernelVersion:	7.5
 Contact:	Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 Description:
 		Power of the rest of the platform, in mW (DPTF PROP), as reported
-		by the embedded controller.
+		by the embedded controller with this battery's data. On a device
+		with two batteries each one has its own value; on the Surface
+		Book 3 the two values differ.
 
 		The embedded controller provides this value for platform power
 		management (DPTF) and updates it when the power source changes
