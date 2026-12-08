@@ -84,8 +84,9 @@ static_assert(sizeof(struct spwr_bst) == 16);
 
 /*
  * Battery data for platform power management (DPTF), command 0x53. The EC
- * also sends it as an event when the power source changes. The field names
- * follow the DPTF battery participant (see drivers/acpi/dptf/dptf_power.c).
+ * also sends it as an event when the power source changes. The names of the
+ * DPTF objects (PMAX, PBSS, RBHF, VBNL, PROP) are those used by
+ * drivers/acpi/dptf/dptf_power.c.
  */
 struct spwr_dptf {
 	__u8 version;
@@ -241,15 +242,23 @@ static void spwr_battery_check_dptf_version(struct spwr_battery_device *bat)
 
 static int spwr_battery_load_dptf_unlocked(struct spwr_battery_device *bat)
 {
+	struct spwr_dptf dptf;
 	int status;
 
 	lockdep_assert_held(&bat->lock);
 
-	status = ssam_retry(ssam_bat_get_dptf, bat->sdev, &bat->dptf);
-	if (!status)
-		spwr_battery_check_dptf_version(bat);
+	/*
+	 * A short response is copied before its length is checked, so receive
+	 * into a local buffer to keep the last complete data on failure.
+	 */
+	status = ssam_retry(ssam_bat_get_dptf, bat->sdev, &dptf);
+	if (status)
+		return status;
 
-	return status;
+	bat->dptf = dptf;
+	spwr_battery_check_dptf_version(bat);
+
+	return 0;
 }
 
 /* Reload the DPTF data, which can go stale while the driver is not notified. */
@@ -840,17 +849,19 @@ static struct attribute *spwr_dptf_attrs[] = {
 	NULL,
 };
 
-static umode_t spwr_dptf_is_visible(struct kobject *kobj, struct attribute *attr, int n)
+static bool spwr_dptf_group_visible(struct kobject *kobj)
 {
 	struct spwr_battery_device *bat = power_supply_get_drvdata(dev_to_psy(kobj_to_dev(kobj)));
 
-	return bat->has_dptf ? attr->mode : 0;
+	return bat->has_dptf;
 }
+
+DEFINE_SIMPLE_SYSFS_GROUP_VISIBLE(spwr_dptf);
 
 static const struct attribute_group spwr_dptf_group = {
 	.name = "dptf",
 	.attrs = spwr_dptf_attrs,
-	.is_visible = spwr_dptf_is_visible,
+	.is_visible = SYSFS_GROUP_VISIBLE(spwr_dptf),
 };
 
 static const struct attribute_group *spwr_battery_groups[] = {

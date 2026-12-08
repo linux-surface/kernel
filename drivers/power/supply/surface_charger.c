@@ -12,6 +12,7 @@
 #include <linux/mutex.h>
 #include <linux/power_supply.h>
 #include <linux/property.h>
+#include <linux/sysfs.h>
 #include <linux/types.h>
 
 #include <linux/surface_aggregator/device.h>
@@ -47,7 +48,11 @@ SSAM_DEFINE_SYNC_REQUEST_CL_R(ssam_bat_get_artg, __le32, {
 	.command_id      = 0x0f,
 });
 
-/* ARTG value while no rating is known (e.g. no adapter connected). */
+/*
+ * ARTG value the EC returns when it has no value to give (seen for a battery
+ * instance that does not exist). Without an adapter the Surface Book 3
+ * reports 0.
+ */
 #define SPWR_AC_ARTG_UNKNOWN		0x80000000
 
 /* -- Device structures. ---------------------------------------------------- */
@@ -199,17 +204,19 @@ static struct attribute *spwr_ac_dptf_attrs[] = {
 	NULL,
 };
 
-static umode_t spwr_ac_dptf_is_visible(struct kobject *kobj, struct attribute *attr, int n)
+static bool spwr_ac_dptf_group_visible(struct kobject *kobj)
 {
 	struct spwr_ac_device *ac = power_supply_get_drvdata(dev_to_psy(kobj_to_dev(kobj)));
 
-	return ac->has_artg ? attr->mode : 0;
+	return ac->has_artg;
 }
+
+DEFINE_SIMPLE_SYSFS_GROUP_VISIBLE(spwr_ac_dptf);
 
 static const struct attribute_group spwr_ac_dptf_group = {
 	.name = "dptf",
 	.attrs = spwr_ac_dptf_attrs,
-	.is_visible = spwr_ac_dptf_is_visible,
+	.is_visible = SYSFS_GROUP_VISIBLE(spwr_ac_dptf),
 };
 
 static const struct attribute_group *spwr_ac_groups[] = {
