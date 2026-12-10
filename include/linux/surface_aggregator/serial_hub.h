@@ -199,7 +199,7 @@ static inline u16 ssh_crc(const u8 *buf, size_t len)
  * exception of zero, which is not an event ID. Thus, this is also the
  * absolute maximum number of event handlers that can be registered.
  */
-#define SSH_NUM_EVENTS		38
+#define SSH_NUM_EVENTS		39
 
 /*
  * SSH_NUM_TARGETS - The number of communication targets used in the protocol.
@@ -345,6 +345,7 @@ enum ssam_ssh_tc {
 	SSAM_SSH_TC_ACC1 = 0x24,
 	SSAM_SSH_TC_SHB  = 0x25,
 	SSAM_SSH_TC_POS  = 0x26,  /* For obtaining Laptop Studio screen position. */
+	SSAM_SSH_TC_FPR  = 0x27,  /* Type Cover V7 Fingerprint Reader. */
 };
 
 
