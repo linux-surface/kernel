@@ -90,6 +90,7 @@ TRACE_DEFINE_ENUM(SSAM_SSH_TC_SYS);
 TRACE_DEFINE_ENUM(SSAM_SSH_TC_ACC1);
 TRACE_DEFINE_ENUM(SSAM_SSH_TC_SHB);
 TRACE_DEFINE_ENUM(SSAM_SSH_TC_POS);
+TRACE_DEFINE_ENUM(SSAM_SSH_TC_FPR);
 
 #define SSAM_PTR_UID_LEN		9
 #define SSAM_U8_FIELD_NOT_APPLICABLE	((u16)-1)
@@ -315,7 +316,8 @@ static inline u32 ssam_trace_get_request_tc(const struct ssh_packet *p)
 		{ SSAM_SSH_TC_SYS,			"SYS"  },	\
 		{ SSAM_SSH_TC_ACC1,			"ACC1" },	\
 		{ SSAM_SSH_TC_SHB,			"SMB"  },	\
-		{ SSAM_SSH_TC_POS,			"POS"  }	\
+		{ SSAM_SSH_TC_POS,			"POS"  },	\
+		{ SSAM_SSH_TC_FPR,			"FPR"  }	\
 	)
 
 DECLARE_EVENT_CLASS(ssam_frame_class,
