@@ -74,7 +74,7 @@ struct spwr_ac_device {
 	struct mutex lock;  /* Guards access to state below. */
 
 	__le32 state;
-	bool has_artg;	/* the device supports the ARTG request (device property) */
+	bool has_artg;	/* the device supports the ARTG request (property and probe) */
 };
 
 
@@ -257,6 +257,7 @@ static void spwr_ac_init(struct spwr_ac_device *ac, struct ssam_device *sdev,
 static int spwr_ac_register(struct spwr_ac_device *ac)
 {
 	struct power_supply_config psy_cfg = {};
+	__le32 artg;
 	__le32 sta;
 	int status;
 
@@ -270,9 +271,16 @@ static int spwr_ac_register(struct spwr_ac_device *ac)
 
 	/*
 	 * An EC that does not support the ARTG request does not answer it, so
-	 * only send it on devices marked as supporting it.
+	 * only send it on devices marked as supporting it. Create the attribute
+	 * only if the request succeeds here.
 	 */
-	ac->has_artg = device_property_read_bool(&ac->sdev->dev, "has_dptf");
+	if (device_property_read_bool(&ac->sdev->dev, "has_dptf")) {
+		status = ssam_retry(ssam_bat_get_artg, ac->sdev, &artg);
+		if (status)
+			dev_warn(&ac->sdev->dev, "failed to read adapter rating: %d\n", status);
+		else
+			ac->has_artg = true;
+	}
 
 	psy_cfg.drv_data = ac;
 	psy_cfg.attr_grp = spwr_ac_groups;
