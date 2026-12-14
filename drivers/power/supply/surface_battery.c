@@ -89,7 +89,7 @@ static_assert(sizeof(struct spwr_bst) == 16);
  * drivers/acpi/dptf/dptf_power.c.
  */
 struct spwr_dptf {
-	__u8 version;
+	u8 version;
 	__le32 max_platform_power;	/* mW, peak power the battery can deliver (PMAX) */
 	__le32 max_steady_state_power;	/* mW, sustained battery power (PBSS) */
 	__le16 high_freq_impedance;	/* mOhm (RBHF) */
