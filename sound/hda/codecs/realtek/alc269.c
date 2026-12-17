@@ -4010,6 +4010,139 @@ static void alc288_fixup_surface_swap_dacs(struct hda_codec *codec,
 	spec->gen.preferred_dacs = preferred_pairs;
 }
 
+/*
+ * Microsoft Surface Pro 9 (Intel): the internal DMIC on the ALC274 (pin 0x12)
+ * delivers a full-scale DC step of random sign for 100-250 ms right after the
+ * ADC converter is set up for the first time after the codec left D3, decaying
+ * with tau ~ 70 ms.  Subsequent streams before the next D3 entry are clean.
+ *
+ * Mute the ADC directly in hardware (bypassing the regmap cache so mixer state
+ * is untouched) on the first capture PREPARE after each codec init/resume, and
+ * asynchronously restore the cached ADC amp state once the transient has
+ * settled.  Also cap the internal mic pin boost to step 1 (+10 dB) so default
+ * userspace volumes do not overdrive the DMIC (+60 dB clips heavily).
+ */
+#define ALC274_SURFACE_DMIC_SETTLE_MS	600
+
+static void alc274_surface_dmic_restore_adc(struct hda_codec *codec,
+					    hda_nid_t nid)
+{
+	int ch;
+
+	for (ch = 0; ch < 2; ch++) {
+		int val = snd_hda_codec_amp_read(codec, nid, ch, HDA_INPUT, 0);
+		unsigned int dir = ch ? AC_AMP_SET_RIGHT : AC_AMP_SET_LEFT;
+
+		snd_hda_codec_write(codec, nid, 0, AC_VERB_SET_AMP_GAIN_MUTE,
+				    AC_AMP_SET_INPUT | dir | (val & 0xff));
+	}
+}
+
+static void alc274_surface_dmic_unmute_work(struct work_struct *work)
+{
+	struct alc_spec *spec = container_of(work, struct alc_spec,
+					     dmic_unmute_work.work);
+	struct hda_codec *codec = spec->codec;
+	hda_nid_t nid = spec->dmic_mute_nid;
+
+	if (!nid)
+		return;
+
+	CLASS(snd_hda_power_pm, pm)(codec);
+	alc274_surface_dmic_restore_adc(codec, nid);
+	spec->dmic_mute_nid = 0;
+}
+
+static void alc274_surface_dmic_power_hook(struct hda_codec *codec)
+{
+	struct alc_spec *spec = codec->spec;
+
+	cancel_delayed_work_sync(&spec->dmic_unmute_work);
+	spec->dmic_mute_nid = 0;
+}
+
+static void alc274_surface_dmic_settle_hook(struct hda_pcm_stream *hinfo,
+					    struct hda_codec *codec,
+					    struct snd_pcm_substream *substream,
+					    int action)
+{
+	struct alc_spec *spec = codec->spec;
+
+	switch (action) {
+	case HDA_GEN_PCM_ACT_PREPARE:
+		if (!spec->dmic_settle_pending || !hinfo->nid)
+			return;
+		spec->dmic_settle_pending = 0;
+		spec->dmic_mute_nid = hinfo->nid;
+		snd_hda_codec_write(codec, hinfo->nid, 0,
+				    AC_VERB_SET_AMP_GAIN_MUTE, AMP_IN_MUTE(0));
+		schedule_delayed_work(&spec->dmic_unmute_work,
+				      msecs_to_jiffies(ALC274_SURFACE_DMIC_SETTLE_MS));
+		break;
+	case HDA_GEN_PCM_ACT_CLEANUP:
+		if (cancel_delayed_work_sync(&spec->dmic_unmute_work)) {
+			/* Stream closed before settling finished: restore & re-arm */
+			if (spec->dmic_mute_nid) {
+				alc274_surface_dmic_restore_adc(codec,
+								spec->dmic_mute_nid);
+				spec->dmic_mute_nid = 0;
+			}
+			spec->dmic_settle_pending = 1;
+		}
+		break;
+	}
+}
+
+static void alc274_fixup_surface_dmic_settle(struct hda_codec *codec,
+					     const struct hda_fixup *fix,
+					     int action)
+{
+	struct alc_spec *spec = codec->spec;
+	struct auto_pin_cfg *cfg = &spec->gen.autocfg;
+	int i;
+
+	switch (action) {
+	case HDA_FIXUP_ACT_PROBE:
+		spec->codec = codec;
+		INIT_DELAYED_WORK(&spec->dmic_unmute_work,
+				  alc274_surface_dmic_unmute_work);
+		spec->gen.pcm_capture_hook = alc274_surface_dmic_settle_hook;
+		spec->power_hook = alc274_surface_dmic_power_hook;
+
+		/* Limit internal mic boost to step 1 while preserving step size */
+		for (i = 0; i < cfg->num_inputs; i++) {
+			hda_nid_t nid = cfg->inputs[i].pin;
+			unsigned int defcfg, caps;
+
+			if (cfg->inputs[i].type != AUTO_PIN_MIC)
+				continue;
+			defcfg = snd_hda_codec_get_pincfg(codec, nid);
+			if (snd_hda_get_input_pin_attr(defcfg) != INPUT_PIN_ATTR_INT)
+				continue;
+
+			caps = query_amp_caps(codec, nid, HDA_INPUT);
+			if (((caps & AC_AMPCAP_NUM_STEPS) >>
+			     AC_AMPCAP_NUM_STEPS_SHIFT) > 1) {
+				caps &= ~AC_AMPCAP_NUM_STEPS;
+				caps |= 1 << AC_AMPCAP_NUM_STEPS_SHIFT;
+				snd_hda_override_amp_caps(codec, nid, HDA_INPUT,
+							  caps);
+			}
+		}
+		break;
+	case HDA_FIXUP_ACT_INIT:
+		/* called at probe and on every runtime/system resume */
+		spec->dmic_settle_pending = 1;
+		break;
+	case HDA_FIXUP_ACT_FREE:
+		if (spec->codec) {
+			cancel_delayed_work_sync(&spec->dmic_unmute_work);
+			spec->dmic_mute_nid = 0;
+		}
+		break;
+	}
+}
+
 static void alc274_fixup_hp_89e9_amp(struct hda_codec *codec,
 				     const struct hda_fixup *fix, int action)
 {
@@ -4388,6 +4521,7 @@ enum {
 	ALC285_LENOVO_DAC_RENAME,
 	ALC287_FIXUP_YOGA9_SPEAKER2_TO_DAC1,
 	ALC256_FIXUP_IPASON_SMARTBOOK_S1,
+	ALC274_FIXUP_SURFACE_DMIC_SETTLE,
 };
 
 /* A special fixup for Lenovo C940 and Yoga Duet 7;
@@ -7174,7 +7308,61 @@ static const struct hda_fixup alc269_fixups[] = {
 			{ }
 		},
 	},
+	[ALC274_FIXUP_SURFACE_DMIC_SETTLE] = {
+		.type = HDA_FIXUP_FUNC,
+		.v.func = alc274_fixup_surface_dmic_settle,
+	},
 };
+
+struct alc269_dmi_fixup {
+	unsigned int vendor_id;
+	int fixup_id;
+};
+
+/*
+ * Machines whose PCI and codec SSIDs are generic reference values and
+ * therefore cannot be matched by alc269_fixup_tbl.
+ */
+static const struct alc269_dmi_fixup alc274_surface_pro_9_fixup = {
+	.vendor_id = 0x10ec0274,
+	.fixup_id = ALC274_FIXUP_SURFACE_DMIC_SETTLE,
+};
+
+static const struct dmi_system_id alc269_fixup_dmi_tbl[] = {
+	{
+		.ident = "Microsoft Surface Pro 9",
+		.matches = {
+			/* Firmware may include a leading space in sys_vendor */
+			DMI_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Surface Pro 9"),
+		},
+		.driver_data = (void *)&alc274_surface_pro_9_fixup,
+	},
+	{}
+};
+
+static void alc269_pick_dmi_fixup(struct hda_codec *codec)
+{
+	const struct dmi_system_id *dmi;
+	const struct alc269_dmi_fixup *fix;
+
+	if (codec->fixup_id != HDA_FIXUP_ID_NOT_SET)
+		return;
+
+	dmi = dmi_first_match(alc269_fixup_dmi_tbl);
+	if (!dmi)
+		return;
+
+	fix = dmi->driver_data;
+	if (fix->vendor_id && codec->core.vendor_id != fix->vendor_id)
+		return;
+
+	codec->fixup_id = fix->fixup_id;
+	codec->fixup_list = alc269_fixups;
+	codec->fixup_name = dmi->ident;
+	codec_info(codec, "%s: picked fixup %s (DMI match)\n",
+		   codec->core.chip_name, dmi->ident);
+}
 
 static const struct hda_quirk alc269_fixup_tbl[] = {
 	SND_PCI_QUIRK(0x1025, 0x0283, "Acer TravelMate 8371", ALC269_FIXUP_INV_DMIC),
@@ -8637,6 +8825,7 @@ static const struct hda_model_fixup alc269_fixup_models[] = {
 	{.id = ALC245_FIXUP_BASS_HP_DAC, .name = "alc245-fixup-bass-hp-dac"},
 	{.id = ALC256_FIXUP_HONOR_MRB_XXX_M1020_AUDIO, .name = "alc256-honor-mrb-xxx-m1020-audio"},
 	{.id = ALC287_FIXUP_LENOVO_LEGION_AW88399, .name = "alc287-lenovo-legion-aw88399"},
+	{.id = ALC274_FIXUP_SURFACE_DMIC_SETTLE, .name = "alc274-surface-dmic-settle"},
 	{}
 };
 #define ALC225_STANDARD_PINS \
@@ -9330,6 +9519,7 @@ static int alc269_probe(struct hda_codec *codec, const struct hda_device_id *id)
 
 	snd_hda_pick_pin_fixup(codec, alc269_pin_fixup_tbl, alc269_fixups, true);
 	snd_hda_pick_pin_fixup(codec, alc269_fallback_pin_fixup_tbl, alc269_fixups, false);
+	alc269_pick_dmi_fixup(codec);
 	snd_hda_pick_fixup(codec, NULL,	alc269_fixup_vendor_tbl,
 			   alc269_fixups);
 
