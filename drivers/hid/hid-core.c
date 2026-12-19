@@ -889,13 +889,21 @@ static void hid_scan_collection(struct hid_parser *parser, unsigned type)
 				parser->device->group =
 					HID_GROUP_VIVALDI;
 
-	if (hid->vendor == USB_VENDOR_ID_MICROSOFT &&
-	    type == HID_COLLECTION_APPLICATION &&
-	    (parser->global.usage_page << 16) == HID_UP_MSVENDOR)
-		for (i = 0; i < parser->local.usage_index; i++)
-			if (parser->local.usage[i] ==
-					(HID_UP_MSVENDOR | 0xf900))
-				hid->group = HID_GROUP_SURFACE_UCSI;
+	if (type == HID_COLLECTION_APPLICATION) {
+		bool surface_ucsi = false;
+
+		if (hid->vendor == USB_VENDOR_ID_MICROSOFT &&
+		    (parser->global.usage_page << 16) == HID_UP_MSVENDOR)
+			for (i = 0; i < parser->local.usage_index; i++)
+				if (parser->local.usage[i] ==
+						(HID_UP_MSVENDOR | 0xf900))
+					surface_ucsi = true;
+
+		if (surface_ucsi)
+			parser->scan_flags |= HID_SCAN_FLAG_SURFACE_UCSI;
+		else
+			parser->scan_flags |= HID_SCAN_FLAG_OTHER_APPLICATION;
+	}
 }
 
 static int hid_scan_main(struct hid_parser *parser, struct hid_item *item)
@@ -982,6 +990,18 @@ static int hid_scan_report(struct hid_device *hid)
 	if ((parser->scan_flags & HID_SCAN_FLAG_MT_WIN_8) &&
 	    (hid->group == HID_GROUP_MULTITOUCH))
 		hid->group = HID_GROUP_MULTITOUCH_WIN_8;
+
+	/*
+	 * Only claim devices for the Surface UCSI driver if the UCSI PPM
+	 * collection is their sole application collection. Some devices embed
+	 * it in a composite device next to keyboard and touchpad collections
+	 * (e.g. the Surface Book 2 keyboard), which must stay with their
+	 * regular drivers.
+	 */
+	if ((parser->scan_flags & HID_SCAN_FLAG_SURFACE_UCSI) &&
+	    !(parser->scan_flags & HID_SCAN_FLAG_OTHER_APPLICATION) &&
+	    hid->group == HID_GROUP_GENERIC)
+		hid->group = HID_GROUP_SURFACE_UCSI;
 
 	/*
 	 * Vendor specific handlings
