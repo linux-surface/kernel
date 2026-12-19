@@ -280,6 +280,12 @@ static const struct dmi_system_id ov7251_surface_ir_strobe_dmi_ids[] = {
 			DMI_EXACT_MATCH(DMI_PRODUCT_SKU, "Surface_Book_1793"),
 		},
 	},
+	{
+		.matches = {
+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_SKU, "Surface_Pro_6_1796_Commercial"),
+		},
+	},
 	{}
 };
 
