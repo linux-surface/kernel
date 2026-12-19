@@ -785,6 +785,8 @@ static inline struct hid_battery *hid_get_battery(struct hid_device *hdev)
 #define HID_SCAN_FLAG_MT_WIN_8			BIT(0)
 #define HID_SCAN_FLAG_VENDOR_SPECIFIC		BIT(1)
 #define HID_SCAN_FLAG_GD_POINTER		BIT(2)
+#define HID_SCAN_FLAG_SURFACE_UCSI		BIT(3)
+#define HID_SCAN_FLAG_OTHER_APPLICATION		BIT(4)
 
 struct hid_parser {
 	struct hid_global     global;
