@@ -12,6 +12,7 @@
 #include <linux/of.h>
 #include <linux/slab.h>
 #include <linux/types.h>
+#include <linux/workqueue.h>
 
 #include <drm/bridge/aux-bridge.h>
 
@@ -72,6 +73,8 @@ struct surface_typec_port {
 	struct device		*dp_bridge;
 	struct typec_mux	*mux;
 	struct typec_retimer	*retimer;
+	struct work_struct	hpd_work;
+	bool			hpd;
 	u8			alt_mode;
 };
 
@@ -155,14 +158,31 @@ static int surface_typec_register_partner(struct surface_typec_port *port)
 	return 0;
 }
 
+static void surface_typec_hpd_work(struct work_struct *work)
+{
+	struct surface_typec_port *port =
+		container_of(work, struct surface_typec_port, hpd_work);
+
+	drm_aux_hpd_bridge_notify(port->dp_bridge,
+				  READ_ONCE(port->hpd) ?
+					connector_status_connected :
+					connector_status_disconnected);
+}
+
+/*
+ * The DP controller may handle the HPD notification synchronously, e.g.
+ * by reading the DPCD and EDID of the sink via AUX. This can take a long
+ * time, especially if AUX transfers time out. Do not block the SSAM event
+ * queue (and thereby all other SSAM events, as well as the ACK of the
+ * current one) on that and forward the HPD state asynchronously instead.
+ */
 static void surface_typec_update_hpd(struct surface_typec_port *port, bool hpd)
 {
 	if (!port->dp_bridge)
 		return;
 
-	drm_aux_hpd_bridge_notify(port->dp_bridge,
-				  hpd ? connector_status_connected :
-					connector_status_disconnected);
+	WRITE_ONCE(port->hpd, hpd);
+	queue_work(system_long_wq, &port->hpd_work);
 }
 
 static void surface_typec_update_dp(struct surface_typec_port *port,
@@ -282,6 +302,8 @@ static void surface_typec_port_release(void *data)
 {
 	struct surface_typec_port *port = data;
 
+	cancel_work_sync(&port->hpd_work);
+
 	surface_typec_unregister_partner(port);
 
 	if (port->dp_alt) {
@@ -317,6 +339,7 @@ static int surface_typec_register_port(struct surface_typec *stcm,
 	int ret;
 
 	port->dev = dev;
+	INIT_WORK(&port->hpd_work, surface_typec_hpd_work);
 
 	if (connector) {
 		ret = typec_get_fw_cap(&port->cap, connector);
