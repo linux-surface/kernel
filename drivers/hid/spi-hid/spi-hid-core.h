@@ -80,6 +80,7 @@ struct spi_hid {
 	unsigned long flags;	/* device flags. */
 
 	struct work_struct reset_work;
+	struct work_struct refresh_work;
 	struct work_struct panel_follower_work;
 
 	/*

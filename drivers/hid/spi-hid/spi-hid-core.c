@@ -1115,6 +1115,29 @@ static void spi_hid_refresh_device(struct spi_hid *shid)
 		dev_err(dev, "%s: Failed to create hid device: %d\n", __func__, error);
 }
 
+/*
+ * Re-creating the HID device adds and removes children of the SPI device.
+ * After system resume, the reset is handled while the PM core is still
+ * resuming devices, i.e. before the SPI device has completed its resume.
+ * Adding a child at that point triggers a "parent should not be sleeping"
+ * warning, and removing the old one may race with the PM core resuming it.
+ * This work therefore runs on the freezable workqueue, which defers it
+ * until tasks are thawed after resume has completed. Note that reset_work
+ * itself must not be deferred like this, as resume waits for the device
+ * descriptor that it requests.
+ */
+static void spi_hid_refresh_work(struct work_struct *work)
+{
+	struct spi_hid *shid =
+		container_of(work, struct spi_hid, refresh_work);
+
+	guard(mutex)(&shid->power_lock);
+	if (shid->power_state == HIDSPI_OFF || !shid->hid)
+		return;
+
+	spi_hid_refresh_device(shid);
+}
+
 static void spi_hid_reset_work(struct work_struct *work)
 {
 	struct spi_hid *shid =
@@ -1136,7 +1159,7 @@ static void spi_hid_reset_work(struct work_struct *work)
 						__func__, error);
 				}
 			} else {
-				spi_hid_refresh_device(shid);
+				queue_work(system_freezable_wq, &shid->refresh_work);
 			}
 		} else {
 			dev_err(dev, "%s: Powered off, returning\n", __func__);
@@ -1812,6 +1835,7 @@ int spi_hid_core_probe(struct spi_device *spi, struct spihid_ops *ops,
 	init_completion(&shid->reset_done);
 
 	INIT_WORK(&shid->reset_work, spi_hid_reset_work);
+	INIT_WORK(&shid->refresh_work, spi_hid_refresh_work);
 	INIT_WORK(&shid->panel_follower_work, spi_hid_panel_follower_work);
 
 	/*
@@ -1880,6 +1904,7 @@ void spi_hid_core_remove(struct spi_device *spi)
 	 */
 	disable_irq(spi->irq);
 	disable_work_sync(&shid->reset_work);
+	disable_work_sync(&shid->refresh_work);
 
 	spi_hid_stop_hid(shid);
 
