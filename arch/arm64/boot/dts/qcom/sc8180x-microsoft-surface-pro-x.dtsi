@@ -642,6 +642,7 @@
 		panel {
 			compatible = "edp-panel";
 			power-supply = <&vreg_lcm_3v3>;
+			no-hpd;
 
 			backlight = <&backlight>;
 
