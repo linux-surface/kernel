@@ -244,6 +244,12 @@ static u32 surface_typec_notify(struct ssam_event_notifier *nf,
 		return SSAM_NOTIF_HANDLED;
 	}
 
+	dev_dbg(port->dev,
+		"event: seq %u, port %u, orientation %u, alt mode %u, pin assignment %u, hpd %u, unknown %#04x %#04x\n",
+		le32_to_cpu(evt->sequence_number), evt->port_id,
+		evt->cable_orientation, evt->alt_mode, evt->pin_assignment,
+		evt->dp_hpd, evt->unknown1, evt->unknown2);
+
 	orientation = surface_typec_orientation(port->dev,
 						evt->cable_orientation);
 
