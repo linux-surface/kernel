@@ -19,3 +19,4 @@ obj-$(CONFIG_SURFACE_GPU_POWER)	+= surface_gpu_power.o
 obj-$(CONFIG_SURFACE_HOTPLUG)		+= surface_hotplug.o
 obj-$(CONFIG_SURFACE_PLATFORM_PROFILE)	+= surface_platform_profile.o
 obj-$(CONFIG_SURFACE_PRO3_BUTTON)	+= surfacepro3_button.o
+obj-$(CONFIG_SURFACE_RAPL_MMIO)	+= surface_rapl_mmio.o
