@@ -589,6 +589,25 @@
 	memory-region = <&gfxsuc_mem>;
 };
 
+&i2c2 {
+	clock-frequency = <400000>;
+
+	pinctrl-0 = <&i2c2_default>;
+	pinctrl-names = "default";
+
+	status = "okay";
+
+	light-sensor@39 {
+		compatible = "ams,tcs3430";
+		reg = <0x39>;
+
+		interrupts-extended = <&tlmm 24 IRQ_TYPE_LEVEL_LOW>;
+
+		pinctrl-0 = <&als_int_default>;
+		pinctrl-names = "default";
+	};
+};
+
 &mdss {
 	status = "okay";
 };
@@ -1009,6 +1028,21 @@
 
 		drive-strength = <2>;
 		bias-disable;
+	};
+
+	als_int_default: als-int-default-state {
+		pins = "gpio24";
+		function = "gpio";
+
+		bias-disable;
+	};
+
+	i2c2_default: i2c2-default-state {
+		pins = "gpio126", "gpio127";
+		function = "qup2";
+
+		drive-strength = <2>;
+		bias-pull-up;
 	};
 
 	uart15_default: uart15-default-state {
