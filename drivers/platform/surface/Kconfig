@@ -251,6 +251,31 @@ config SURFACE_PRO3_BUTTON
 	help
 	  This driver handles the power/home/volume buttons on the Microsoft Surface Pro 3/4 tablet.
 
+config SURFACE_RAPL_MMIO
+	tristate "Surface MMIO RAPL Driver"
+	depends on X86_64
+	depends on DMI
+	depends on PCI
+	depends on POWERCAP
+	select INTEL_RAPL_CORE
+	help
+	  Driver for the MMIO copy of the package power limits (PL1 and PL2) on
+	  Intel-based Microsoft Surface devices.
+
+	  The processors of these devices have these limits twice, in an MSR
+	  and in MMIO, and the lower enabled one is in force. On some Surface devices, the
+	  firmware enables the MMIO copy but does not expose the PCI device
+	  through which the kernel usually provides it. The processor is then
+	  held at a power limit that cannot be changed.
+
+	  This driver provides the MMIO copy as powercap zone "intel-rapl-mmio"
+	  on the Surface Book 3 (15"), Surface Pro 8, Surface Pro 9 for Business
+	  and Surface Pro 10 for Business. It does not change any limit by
+	  itself.
+
+	  Select M or Y here, if you want to control the package power limits on
+	  the above mentioned devices.
+
 source "drivers/platform/surface/aggregator/Kconfig"
 
 endif # SURFACE_PLATFORMS
