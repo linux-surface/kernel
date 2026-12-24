@@ -14,12 +14,14 @@
 #include <linux/types.h>
 #include <linux/input.h>
 #include <linux/acpi.h>
+#include <linux/dmi.h>
 #include <linux/platform_device.h>
 #include <acpi/button.h>
 
 #define SURFACE_PRO3_BUTTON_HID		"MSHW0028"
 #define SURFACE_PRO4_BUTTON_HID		"MSHW0040"
 #define SURFACE_BUTTON_OBJ_NAME		"VGBI"
+#define SURFACE_LAPTOP_SE_BUTTON_OBJ_NAME	"BIND"
 
 #define MSHW0040_DSM_REVISION		0x01
 #define MSHW0040_DSM_GET_OMPR		0x02	// get OEM Platform Revision
@@ -40,6 +42,12 @@ static const guid_t MSHW0040_DSM_UUID =
 
 #define SURFACE_BUTTON_NOTIFY_PRESS_VOLUME_DOWN		0xc2
 #define SURFACE_BUTTON_NOTIFY_RELEASE_VOLUME_DOWN	0xc3
+
+#define SURFACE_BUTTON_NOTIFY_PRESS_BRIGHTNESS_UP	0xca
+#define SURFACE_BUTTON_NOTIFY_RELEASE_BRIGHTNESS_UP	0xcb
+
+#define SURFACE_BUTTON_NOTIFY_PRESS_BRIGHTNESS_DOWN	0xcc
+#define SURFACE_BUTTON_NOTIFY_RELEASE_BRIGHTNESS_DOWN	0xcd
 
 MODULE_AUTHOR("Chen Yu");
 MODULE_DESCRIPTION("Surface Pro3 Button Driver");
@@ -109,6 +117,20 @@ static void surface_button_notify(acpi_handle handle, u32 event, void *data)
 	case SURFACE_BUTTON_NOTIFY_RELEASE_VOLUME_DOWN:
 		key_code = KEY_VOLUMEDOWN;
 		break;
+	/* Brightness up button press,release handle */
+	case SURFACE_BUTTON_NOTIFY_PRESS_BRIGHTNESS_UP:
+		pressed = true;
+		fallthrough;
+	case SURFACE_BUTTON_NOTIFY_RELEASE_BRIGHTNESS_UP:
+		key_code = KEY_BRIGHTNESSUP;
+		break;
+	/* Brightness down button press,release handle */
+	case SURFACE_BUTTON_NOTIFY_PRESS_BRIGHTNESS_DOWN:
+		pressed = true;
+		fallthrough;
+	case SURFACE_BUTTON_NOTIFY_RELEASE_BRIGHTNESS_DOWN:
+		key_code = KEY_BRIGHTNESSDOWN;
+		break;
 	case SURFACE_BUTTON_NOTIFY_TABLET_MODE:
 		dev_warn_once(dev, "Tablet mode is not supported\n");
 		break;
@@ -119,6 +141,10 @@ static void surface_button_notify(acpi_handle handle, u32 event, void *data)
 	input = button->input;
 	if (key_code == KEY_RESERVED)
 		return;
+	if (!test_bit(key_code, input->keybit)) {
+		dev_info_ratelimited(dev, "Unsupported event [0x%x]\n", event);
+		return;
+	}
 	if (pressed)
 		pm_wakeup_dev_event(dev, 0, button->suspended);
 	if (button->suspended)
@@ -146,6 +172,19 @@ static int surface_button_resume(struct device *dev)
 #endif
 
 /*
+ * The Surface Laptop SE dispatches its EC hotkeys (power, volume, brightness)
+ * as notifications on \_SB.BIND (MSHW0040). Its _DSM reports a nonzero OEM
+ * Platform Revision like the newer GPIO based devices, but it has no GPIOs
+ * for soc_button_array, so it has to be handled here.
+ */
+static bool surface_button_is_laptop_se(struct acpi_device *device)
+{
+	return dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") &&
+	       dmi_match(DMI_PRODUCT_NAME, "Surface Laptop SE") &&
+	       !strcmp(acpi_device_bid(device), SURFACE_LAPTOP_SE_BUTTON_OBJ_NAME);
+}
+
+/*
  * Surface Pro 4 and Surface Book 2 / Surface Pro 2017 use the same device
  * ID (MSHW0040) for the power/volume buttons. Make sure this is the right
  * device by checking for the _DSM method and OEM Platform Revision DSM
@@ -168,18 +207,22 @@ static int surface_button_probe(struct platform_device *pdev)
 	struct surface_button *button;
 	struct acpi_device *device;
 	struct input_dev *input;
+	bool laptop_se;
 	int error;
 
 	device = ACPI_COMPANION(&pdev->dev);
 	if (!device)
 		return -ENODEV;
 
-	if (strncmp(acpi_device_bid(device), SURFACE_BUTTON_OBJ_NAME,
-	    strlen(SURFACE_BUTTON_OBJ_NAME)))
-		return -ENODEV;
+	laptop_se = surface_button_is_laptop_se(device);
+	if (!laptop_se) {
+		if (strncmp(acpi_device_bid(device), SURFACE_BUTTON_OBJ_NAME,
+			    strlen(SURFACE_BUTTON_OBJ_NAME)))
+			return -ENODEV;
 
-	if (!surface_button_check_MSHW0040(&pdev->dev, device->handle))
-		return -ENODEV;
+		if (!surface_button_check_MSHW0040(&pdev->dev, device->handle))
+			return -ENODEV;
+	}
 
 	button = kzalloc_obj(struct surface_button);
 	if (!button)
@@ -203,6 +246,10 @@ static int surface_button_probe(struct platform_device *pdev)
 	input_set_capability(input, EV_KEY, KEY_LEFTMETA);
 	input_set_capability(input, EV_KEY, KEY_VOLUMEUP);
 	input_set_capability(input, EV_KEY, KEY_VOLUMEDOWN);
+	if (laptop_se) {
+		input_set_capability(input, EV_KEY, KEY_BRIGHTNESSUP);
+		input_set_capability(input, EV_KEY, KEY_BRIGHTNESSDOWN);
+	}
 
 	error = input_register_device(input);
 	if (error)
