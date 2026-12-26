@@ -19,6 +19,7 @@
 #include <linux/leds.h>
 #include <linux/ctype.h>
 #include <linux/spi/spi.h>
+#include <linux/workqueue.h>
 #include <sound/core.h>
 #include <sound/jack.h>
 #include <sound/hda_codec.h>
@@ -119,7 +120,13 @@ struct alc_spec {
 	unsigned int has_hs_key:1;
 	unsigned int no_internal_mic_pin:1;
 	unsigned int en_3kpull_low:1;
+	unsigned int dmic_settle_pending:1;
 	int num_speaker_amps;
+
+	/* async DMIC startup settle mute */
+	struct hda_codec *codec;
+	struct delayed_work dmic_unmute_work;
+	hda_nid_t dmic_mute_nid;
 
 	/* for PLL fix */
 	hda_nid_t pll_nid;
